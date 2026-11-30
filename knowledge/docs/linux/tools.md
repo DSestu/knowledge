@@ -457,3 +457,28 @@ caddy reverse-proxy --from <PUBLIC_ADDR> --to <BACKEND_ADDR>
 Using an HTTPS `<PUBLIC_ADDR>` gives automatic TLS: a real domain gets a
 Let's Encrypt certificate; a bare IP gets a self-signed one from Caddy's
 local CA (trusted only where that CA is installed).
+
+# yt-dlp: audio only
+
+No dedicated "music mode": extract the audio with `-x` (needs `ffmpeg`).
+
+```bash
+yt-dlp -x --audio-format mp3 "<URL>"
+```
+
+* Leaves only the `.mp3`; the downloaded video is deleted after conversion.
+* `--audio-format best` keeps the original codec (no re-encode).
+* `music.youtube.com` URLs (albums, playlists) work and give better metadata.
+
+Without `ffmpeg`, download just the audio stream (`.webm`/`.m4a`, no conversion):
+
+```bash
+yt-dlp -f bestaudio "<URL>"
+```
+
+Music-library variant with cover art and tags:
+
+```bash
+yt-dlp -x --audio-format m4a --embed-thumbnail --embed-metadata \
+  -o "%(artist)s/%(album)s/%(track_number)s - %(title)s.%(ext)s" "<URL>"
+```
