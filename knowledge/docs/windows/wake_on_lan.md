@@ -18,6 +18,18 @@ Set-NetAdapterAdvancedProperty -Name "Ethernet" -DisplayName "Wake on Magic Pack
 
 Check: after shutdown, the port's link LED must stay lit.
 
+## Send the packet
+
+From a Linux box on the same LAN (raw Ethernet frame: no routing, no Tailscale), as root:
+
+```bash
+etherwake -b -i <iface> 10:FF:E0:27:BE:AE
+```
+
+`-b` (broadcast) is required here: without it the frame is unicast to the MAC and never reached the powered-off PC. `-i` defaults to `eth0`; use the real interface (`wlan0`, `br-lan`, ...).
+
+Debug whether the packet arrives (PC on, elevated PowerShell): `pktmon filter add WOL -d 0x0842`, `pktmon start --capture --comp nics`, send, `pktmon stop`, `pktmon etl2txt PktMon.etl`, then `pktmon filter remove`. Lines in `PktMon.txt` = it arrives, so look at the BIOS (ErP / Wake on LAN); empty = fix the sender.
+
 ## Keep it enabled
 
 A startup task as SYSTEM re-applies the setting if anything reset it. It only writes when a value is wrong, so a normal boot doesn't bounce the link. The adapter is matched by description since a driver reinstall can rename it.
@@ -59,7 +71,7 @@ Trade-off: without BitLocker, the saved sign-in secret is less protected against
 
 ### From an SSH button (Bitvise)
 
-Over SSH (Bitvise SSH Server, port 8080), `shutdown /sg` exits with **87** (`ERROR_INVALID_PARAMETER`). Likely cause (not yet confirmed): the session has no interactive desktop, which `/sg` needs. Check with `shutdown /s /f /t 120` then `shutdown /a`: exit 0 confirms it.
+Over SSH (Bitvise SSH Server, port 8080), `shutdown /sg` exits with **87** (`ERROR_INVALID_PARAMETER`): the session has no interactive desktop, which `/sg` needs. Plain `shutdown /s /f /t 0` works there (tested).
 
 To keep `/sg`, run it in the desktop session through a scheduled task (elevated PowerShell, once):
 
