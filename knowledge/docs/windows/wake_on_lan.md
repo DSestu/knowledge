@@ -40,3 +40,36 @@ Register-ScheduledTask -TaskName "Keep WoL enabled" -User SYSTEM -RunLevel Highe
 ```
 
 Test it once with `Start-ScheduledTask "Keep WoL enabled"`.
+
+## Remote shutdown, then boot back signed in and locked
+
+`shutdown /sg /f /t 0`: shut down now (`/f` closes apps without asking; Windows only implies it when `/t` > 0), and on the next boot sign the last user in, lock the session, and restart registered apps (Automatic Restart Sign-On, ARSO). Useful after a WoL wake: WSL and other per-user things start behind the lock screen.
+
+### ARSO without BitLocker
+
+By default ARSO only works when BitLocker is on. With BitLocker off, `/sg` just boots to the login screen. Allow it anyway (elevated PowerShell):
+
+```powershell
+Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System AutomaticRestartSignOnConfig 1 -Type DWord
+```
+
+Then turn on **Settings → Accounts → Sign-in options → "Use my sign-in info to automatically finish setting up after an update"**.
+
+Trade-off: without BitLocker, the saved sign-in secret is less protected against someone with physical access to the disk.
+
+### From an SSH button (Bitvise)
+
+Over SSH (Bitvise SSH Server, port 8080), `shutdown /sg` exits with **87** (`ERROR_INVALID_PARAMETER`). Likely cause (not yet confirmed): the session has no interactive desktop, which `/sg` needs. Check with `shutdown /s /f /t 120` then `shutdown /a`: exit 0 confirms it.
+
+To keep `/sg`, run it in the desktop session through a scheduled task (elevated PowerShell, once):
+
+```powershell
+Register-ScheduledTask -TaskName "Shutdown sg" -User $env:USERNAME -RunLevel Highest `
+  -Action (New-ScheduledTaskAction -Execute shutdown.exe -Argument '/sg /f /t 0')
+```
+
+SSH button command:
+
+```
+schtasks /run /tn "Shutdown sg"
+```
