@@ -59,7 +59,7 @@ Trade-off: without BitLocker, the saved sign-in secret is less protected against
 
 ### From an SSH button (Bitvise)
 
-Over SSH (Bitvise SSH Server, port 8080), `shutdown /sg` exits with **87** (`ERROR_INVALID_PARAMETER`): the session has no interactive desktop, which `/sg` needs. Plain `shutdown /s /f /t 0` works there.
+Over SSH (Bitvise SSH Server, port 8080), `shutdown /sg` exits with **87** (`ERROR_INVALID_PARAMETER`). Likely cause (not yet confirmed): the session has no interactive desktop, which `/sg` needs. Check with `shutdown /s /f /t 120` then `shutdown /a`: exit 0 confirms it.
 
 To keep `/sg`, run it in the desktop session through a scheduled task (elevated PowerShell, once):
 

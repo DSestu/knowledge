@@ -152,6 +152,70 @@ Behavior notes:
 
 **Un-enrolled fallback** (feature off, so `link` errors): do what it does by hand — chain the bases with `gh pr edit <pr> --base <branch-below>` bottom-to-top, then optionally `gh stack init` + `gh stack add` for each branch to get local tracking so `gh stack sync`/`rebase` work.
 
+## Traps (seen in production, Aug 2026)
+
+### `submit` wedges on an unrelated, fully-merged stack
+
+```text
+Checking stack state...
+⚠ Failed to delete existing stack: HTTP 422: Pull requests #2919, #2918, … cannot be removed from this stack
+Run `gh stack submit` again to retry
+```
+
+`submit` begins with a reconciliation pass that tries to *delete* stale GitHub stacks it still tracks locally. GitHub refuses to unstack a stack whose PRs are already merged (422), so the pass aborts **before submitting anything** — and retrying, as the message suggests, loops forever. The offending stack is unrelated to the one you're submitting; it's just still listed in `.git/gh-stack`.
+
+`gh stack unstack <number> --local` on the dead stack does **not** fix it (the reference survives elsewhere). Working route — skip `submit` entirely:
+
+```bash
+gh stack push                                 # pushes branches only (--force-with-lease), no PR/stack API calls
+gh stack link <bottom> <middle> <top>         # creates missing PRs, chains bases, creates the stack — additive, never deletes
+```
+
+`link` is immune because it never attempts a delete. Afterwards `gh stack view/sync/rebase` still work, because `init` had already written the local tracking.
+
+**Sep 2026 — the real root cause, and a one-line fix.** The same 422 came back with `gh stack unstack --local` *and* a fresh `gh stack init` already done, which rules out `.git/gh-stack`. The culprit was `.git/gh-stack-modify-state`: an interrupted `gh stack modify` session (here 3 weeks old, `"phase": "pending_submit"`, `"prior_remote_stack_id"` pointing at the merged stack). Every `submit` resumes that session first, so it retries the impossible unstack forever.
+
+```bash
+python3 -c "import json;d=json.load(open('.git/gh-stack-modify-state'));print(d['phase'],d['prior_remote_stack_id'],d.get('started_at'))"
+cp .git/gh-stack-modify-state /tmp/ && rm .git/gh-stack-modify-state   # back up, then drop the dead session
+gh stack submit --auto --open                                          # now succeeds normally
+```
+
+`gh stack modify --abort` is the sanctioned exit, but it also resets the snapshot's branch refs; deleting the file touches no refs and is reversible from the copy. Check for this file **before** falling back to `push` + `link` — if it exists, `submit` itself is fine once it's gone. Same file is why an unrelated `gh stack rebase` answers `✗ a modify has unresolved conflicts`: finish the reorder with `gh stack modify --continue` instead.
+
+⚠️ `link` defaults `--base` to **`main`**, not the repo's default branch. On a `master` repo it emits `failed to update base branch for PR #N to main: HTTP 422` for the bottom PR. Harmless if that PR's base is already right — otherwise pass `--base master`.
+
+⚠️ `link` pushes **non-force**. Force-push any rewritten branch first (`gh stack push`), or its push is rejected.
+
+### Amending a lower branch replays the *old* commit upward
+
+After `git commit --amend` on a lower layer, `gh stack rebase --upstack` (and `sync`) replays the pre-amend commit onto the amended one instead of dropping it. You get a conflict on the very file you just amended, and — if you resolve rather than skip — **two copies of the same commit** in the upper branches.
+
+```bash
+# conflict lands on the file amended in the layer below → the replayed commit is redundant
+git rebase --skip                # drop it; the base already carries the amended version
+gh stack rebase --continue       # hand control back to gh for the remaining layers
+```
+
+Then **check each upper branch's log** — the duplicate can survive on branches gh rebased in the same pass:
+
+```bash
+git log --oneline master..feat/top     # look for the same subject twice
+git rebase --onto <branch-below> <duplicate-sha> feat/top
+```
+
+Verify by diffing layer against layer, not against trunk — a duplicated lower commit is invisible in `git diff master...feat/top`:
+
+```bash
+git diff --stat <lower>...<upper>      # each layer must show only its own files
+```
+
+Cheaper than fighting it: on a lower layer prefer a **new commit** over `--amend`.
+
+### Renumber Flyway-style migrations after every rebase
+
+A stack that adds `sql/dwh/V525__*.sql` silently collides once trunk moves past V524. Re-check the max on trunk after each `gh stack sync`, and don't cite the versioned filename from a lower doc layer — cite a glob (`V*__create_foo.sql`), or renaming the migration forces an edit on the layer below and triggers the amend trap above.
+
 ## Command cheat sheet
 
 | Purpose | Command |
@@ -167,6 +231,7 @@ Behavior notes:
 | Cascading rebase only | `gh stack rebase [--upstack\|--downstack]` |
 | Local-only rebase (no fetch/API) | `gh stack rebase --no-trunk` |
 | Resolve mid-rebase | `gh stack rebase --continue` / `--abort` |
+| `submit` wedged on a merged stack | `gh stack push` then `gh stack link` (see [Traps](#traps-seen-in-production-aug-2026)) |
 | Navigate | `gh stack up` / `down` / `top` / `bottom` / `trunk` |
 
 Docs: <https://github.github.com/gh-stack/> · CLI reference: <https://github.github.com/gh-stack/reference/cli/>
