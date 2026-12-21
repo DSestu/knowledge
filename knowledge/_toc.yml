@@ -48,6 +48,7 @@ parts:
     - file: docs/windows/context_managers.md
     - file: docs/windows/misc.md
     - file: docs/windows/remote_recovery.md
+    - file: docs/windows/wake_on_lan.md
   - caption: Android
     numbered: False
     chapters:
