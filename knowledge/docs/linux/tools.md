@@ -482,3 +482,83 @@ Music-library variant with cover art and tags:
 yt-dlp -x --audio-format m4a --embed-thumbnail --embed-metadata \
   -o "%(artist)s/%(album)s/%(track_number)s - %(title)s.%(ext)s" "<URL>"
 ```
+
+# Gaze: face unlock with the webcam
+
+[Gaze](https://github.com/GunduLabs/gaze) unlocks the session with your face. The password keeps working.
+
+Set up on Kali with KDE Plasma 6.6 and gaze 0.7.0.
+
+## Check the infrared camera (optional)
+
+Laptops with face unlock hardware expose a second, greyscale camera:
+
+```bash
+cat /sys/class/video4linux/*/name
+vlc v4l2:///dev/video2 --v4l2-chroma=GREY --v4l2-width=640 --v4l2-height=360 --live-caching=100
+```
+
+A flashing picture is normal: the infrared light is on for some frames only. Close VLC afterwards, it can block the camera.
+
+## Install
+
+Keep a root shell open (`sudo -i`) until both face and password are tested.
+
+Kali has no suite of its own in the Gaze repository, use `forky` (Debian testing):
+
+```bash
+sudo mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://packages.gundulabs.com/keys/gundulabs-repo.gpg | sudo tee /usr/share/keyrings/gundulabs-archive-keyring.gpg >/dev/null
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/gundulabs-archive-keyring.gpg] https://packages.gundulabs.com/deb forky main" | sudo tee /etc/apt/sources.list.d/gundulabs.list
+sudo apt update
+apt install -s gaze   # dry run: check that it does not upgrade half of the system
+sudo apt install gaze
+```
+
+Home Manager can only install the settings app outside NixOS. The daemon and the PAM module must come from apt.
+
+## Enroll and test
+
+```bash
+gaze setup    # guided setup
+gaze test     # test the recognition
+gaze doctor   # show what is wrong
+```
+
+On the lock screen, leave the password empty, press Enter and look at the camera.
+
+## Scan without pressing Enter
+
+The `gaze-kde` package starts the scan as soon as the screen locks. It needs a recent Qt (6.11.2 for gaze 0.7.0), so on an older system it pulls a partial KDE upgrade. Do a `sudo apt full-upgrade` first, and check with `apt install -s gaze-kde`.
+
+## Use the infrared camera
+
+Gaze only uses the color camera until `cameras.ir` is set. From the Gaze docs, recognition not tested yet on my laptop.
+
+Find the USB ID of the webcam with `lsusb` (`3277:0055` on the Zenbook 14 UX3405CA). Gaze picks the infrared half by itself, and the ID is stable across reboots, unlike `/dev/video2`:
+
+```bash
+gaze config set cameras.ir usb:3277:0055
+sudo systemctl restart gazed
+gaze refine-face default   # add infrared captures to the existing face
+gaze list-faces            # [IR] should be "ready"
+gaze test --verbose        # try again with the lights off
+```
+
+With the default `medium` security level, both cameras must match in normal light, and infrared alone is enough in the dark.
+
+* `[IR]` is `unused`: `cameras.ir` is not set. `needs captures`: run `gaze refine-face default`, or enroll again with `gaze add-face ir`.
+* The infrared light never turns on: `gaze config set cameras.emitter_enabled true`. Not needed if the picture already flashes in VLC.
+* "IR camera stream stopped unexpectedly": the webcam may not stream both cameras at once, try `gaze config set cameras.parallel_capture never`.
+
+Restart `gazed` after each config change.
+
+## Disable
+
+On Debian, Gaze is added to `common-auth`, so it also applies to `sudo`. This removes it from there, which also turns off the lock screen unless `gaze-kde` is installed:
+
+```bash
+sudo pam-auth-update --disable gaze gaze-simultaneous gaze-retry
+```
+
+Remove everything, including the face data: `gaze uninstall`.
