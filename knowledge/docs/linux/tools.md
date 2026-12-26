@@ -529,11 +529,32 @@ On the lock screen, leave the password empty, press Enter and look at the camera
 
 ## Scan without pressing Enter
 
-The `gaze-kde` package starts the scan as soon as the screen locks. It needs a recent Qt (6.11.2 for gaze 0.7.0), so on an older system it pulls a partial KDE upgrade. Do a `sudo apt full-upgrade` first, and check with `apt install -s gaze-kde`.
+The `gaze-kde` package starts the scan as soon as the screen locks. It needs a recent Qt (6.11.2 for gaze 0.7.0).
+
+Check what it would pull:
+
+```bash
+apt install -s gaze-kde
+```
+
+If it upgrades hundreds of packages, Kali is holding back the KDE updates (`sudo apt full-upgrade` does not install them). Installing `gaze-kde` alone would then upgrade only a part of KDE. Upgrade all of KDE in the same command, after a snapshot:
+
+```bash
+sudo timeshift --create --comments "before KDE upgrade"
+bash -c 'sudo apt install gaze-kde $(apt list --upgradable 2>/dev/null | cut -d/ -f1 | grep -E "^(plasma|kwin|kde|kf6|libkf6|libqt6|qt6|qml6|breeze|konsole|dolphin|sddm|systemsettings|kded6|polkit-kde|powerdevil|libpoppler-qt6|libkscreen|qdbus-qt6)" | sort -u)'
+```
+
+Face unlock works on my laptop with it; the Plasma 6.6 to 6.7 upgrade is not checked after a reboot yet. Answer `n` if the removal list contains `plasma-desktop`, `plasma-workspace`, `kwin-wayland` or `sddm`.
+
+The install stops to ask about `/etc/pam.d/kde-fingerprint`: answer `N` (keep the current version), it contains the Gaze lines. The upgrade waits until it is answered.
+
+Reboot, then `gaze doctor` should not show the "KDE lock screen" warning anymore. If it does: `sudo gaze-kde-pam enable`.
+
+The scan starts 3 seconds after the lock (`auth.start_delay_ms`).
 
 ## Use the infrared camera
 
-Gaze only uses the color camera until `cameras.ir` is set. From the Gaze docs, recognition not tested yet on my laptop.
+Gaze only uses the color camera until `cameras.ir` is set. Enrollment works on my laptop, recognition in the dark is not confirmed yet.
 
 Find the USB ID of the webcam with `lsusb` (`3277:0055` on the Zenbook 14 UX3405CA). Gaze picks the infrared half by itself, and the ID is stable across reboots, unlike `/dev/video2`:
 
